@@ -1,0 +1,273 @@
+{
+  "rules": [
+    {
+      "id": "SHUFFLE_001",
+      "name": "Unnecessary Shuffling",
+      "category": "Performance",
+      "severity": "High",
+      "description": "Detects unnecessary shuffling operations that can significantly impact performance",
+      "patterns": [
+        "join.*without.*partitionBy",
+        "groupBy.*after.*join",
+        "distinct.*without.*coalesce",
+        "repartition.*frequently"
+      ],
+      "detection": {
+        "keywords": ["shuffle", "exchange", "sort"],
+        "sparkPlan": ["Exchange", "Sort"]
+      },
+      "recommendation": "Use partitionBy before join, use window functions, or pre-partition data to avoid unnecessary shuffles"
+    },
+    {
+      "id": "UDF_001",
+      "name": "Python/Scala UDF Usage",
+      "category": "Performance",
+      "severity": "High",
+      "description": "Detects Python/Scala UDFs which are slower than built-in Spark SQL functions",
+      "patterns": [
+        "udf\\(|UserDefinedFunction",
+        "def.*udf|register.*udf",
+        "PythonUDF|ScalaUDF"
+      ],
+      "detection": {
+        "keywords": ["@udf", "udf(", "register"],
+        "sparkPlan": ["PythonUDF", "ScalaUDF"]
+      },
+      "recommendation": "Replace UDFs with Spark SQL built-in functions when possible. Use Pandas UDF for better performance"
+    },
+    {
+      "id": "CACHE_001",
+      "name": "Excessive Caching/Persistence",
+      "category": "Memory",
+      "severity": "Medium",
+      "description": "Detects excessive or redundant cache() and persist() calls that waste memory",
+      "patterns": [
+        "cache\\(\\)|persist\\(\\)",
+        "multiple.*cache.*same.*dataframe",
+        "cache.*without.*action"
+      ],
+      "detection": {
+        "keywords": ["cache()", "persist()", "unpersist()"],
+        "regex": "cache\\(\\)|persist\\("
+      },
+      "recommendation": "Use cache/persist judiciously. Call unpersist() when done. Avoid caching transient DataFrames"
+    },
+    {
+      "id": "SKEW_001",
+      "name": "Data Skew Detection",
+      "category": "Performance",
+      "severity": "High",
+      "description": "Detects operations that may lead to data skew issues",
+      "patterns": [
+        "groupBy.*skewed.*key",
+        "join.*on.*single.*column",
+        "salt.*workaround"
+      ],
+      "detection": {
+        "keywords": ["groupBy", "join", "count distinct"],
+        "indicators": ["high variance in partition size", "few partitions processing most data"]
+      },
+      "recommendation": "Use salting technique, broadcast join for small tables, or repartition with a more balanced key"
+    },
+    {
+      "id": "LOOP_001",
+      "name": "Loops in Spark Code",
+      "category": "Performance",
+      "severity": "High",
+      "description": "Detects loops that trigger multiple Spark actions, serializing computation",
+      "patterns": [
+        "for.*collect\\(\\)",
+        "while.*spark.*action",
+        "foreach.*write.*parquet"
+      ],
+      "detection": {
+        "keywords": ["for (", "while (", "foreach"],
+        "sparkActions": ["collect()", "write()", "count()", "take()"]
+      },
+      "recommendation": "Vectorize operations using Spark DataFrame/RDD operations. Avoid collecting data in client for iteration"
+    },
+    {
+      "id": "REPARTITION_001",
+      "name": "Frequent Repartitioning",
+      "category": "Performance",
+      "severity": "Medium",
+      "description": "Detects frequent repartition calls that create unnecessary shuffles",
+      "patterns": [
+        "repartition\\(.*\\).*repartition",
+        "coalesce.*repartition"
+      ],
+      "detection": {
+        "keywords": ["repartition(", "coalesce("],
+        "consecutive": true
+      },
+      "recommendation": "Plan partitioning strategy upfront. Combine repartition operations when possible"
+    },
+    {
+      "id": "COLLECT_001",
+      "name": "Collect on Large Data",
+      "category": "Performance",
+      "severity": "Critical",
+      "description": "Detects collect() calls on potentially large DataFrames that may cause OOM",
+      "patterns": [
+        "collect\\(\\)",
+        "toPandas\\(\\)",
+        "toLocalIterator\\(\\)"
+      ],
+      "detection": {
+        "keywords": ["collect()", "toPandas()", "toLocalIterator()"],
+        "riskLevel": "Critical"
+      },
+      "recommendation": "Use filter/limit before collect. Use iterators or write to storage instead for large datasets"
+    },
+    {
+      "id": "BROADCAST_001",
+      "name": "Missing Broadcast Join",
+      "category": "Performance",
+      "severity": "Medium",
+      "description": "Detects joins where small DataFrame should be broadcast instead of shuffled",
+      "patterns": [
+        "join.*small.*table",
+        "join.*without.*broadcast"
+      ],
+      "detection": {
+        "keywords": ["join(", "broadcast()"],
+        "dataframeSize": "< 2GB"
+      },
+      "recommendation": "Use broadcast() for small tables: df.join(broadcast(small_df), 'key')"
+    },
+    {
+      "id": "FILTER_001",
+      "name": "Filter After Expensive Operations",
+      "category": "Performance",
+      "severity": "Medium",
+      "description": "Detects filtering applied after expensive operations that should be done first",
+      "patterns": [
+        "join.*filter",
+        "distinct.*filter",
+        "groupBy.*filter"
+      ],
+      "detection": {
+        "keywords": ["join", "distinct", "groupBy", "filter"],
+        "order": "expensive first"
+      },
+      "recommendation": "Apply filters before joins, distinct, and groupBy operations"
+    },
+    {
+      "id": "PARTITION_001",
+      "name": "Unoptimized Partitioning",
+      "category": "Performance",
+      "severity": "Medium",
+      "description": "Detects missing or poor partitioning strategy in DataFrame operations",
+      "patterns": [
+        "write.*without.*partitionBy",
+        "read.*unpartitioned"
+      ],
+      "detection": {
+        "keywords": ["write(", "partitionBy("],
+        "missing": true
+      },
+      "recommendation": "Partition data by commonly filtered columns. Use partitionBy during write operations"
+    },
+    {
+      "id": "ACTION_001",
+      "name": "Multiple Shuffles in Sequence",
+      "category": "Performance",
+      "severity": "High",
+      "description": "Detects multiple shuffle operations that could be combined",
+      "patterns": [
+        "groupBy.*join",
+        "distinct.*union.*groupBy",
+        "filter.*distinct.*groupBy"
+      ],
+      "detection": {
+        "keywords": ["shuffle", "exchange"],
+        "sequenceCount": "> 2"
+      },
+      "recommendation": "Combine operations where possible. Cache intermediate results if reused"
+    },
+    {
+      "id": "WINDOW_001",
+      "name": "Window Function Issues",
+      "category": "Performance",
+      "severity": "Medium",
+      "description": "Detects inefficient window function usage causing unnecessary shuffles",
+      "patterns": [
+        "over\\(.*partition.*order",
+        "window.*multiple.*columns"
+      ],
+      "detection": {
+        "keywords": ["over(", "Window.partitionBy"],
+        "inefficiency": true
+      },
+      "recommendation": "Minimize partition columns in window functions. Consider using row_number() efficiently"
+    },
+    {
+      "id": "NULL_001",
+      "name": "Null Handling Issues",
+      "category": "Data Quality",
+      "severity": "Medium",
+      "description": "Detects missing null handling that may cause unexpected results",
+      "patterns": [
+        "join.*without.*null.*check",
+        "groupBy.*null.*values",
+        "filter.*missing.*coalesce"
+      ],
+      "detection": {
+        "keywords": ["null", "isNull", "isNotNull"],
+        "missing": true
+      },
+      "recommendation": "Add explicit null handling. Use coalesce() for null substitution. Consider null in join keys"
+    },
+    {
+      "id": "MEMORY_001",
+      "name": "Excessive Memory Usage",
+      "category": "Memory",
+      "severity": "High",
+      "description": "Detects patterns that lead to excessive memory consumption",
+      "patterns": [
+        "cache.*multiple.*versions",
+        "collect.*large.*data",
+        "persist.*entire.*dataset"
+      ],
+      "detection": {
+        "keywords": ["cache()", "persist()", "collect()"],
+        "memoryThreshold": "> 80%"
+      },
+      "recommendation": "Monitor memory usage. Use storage levels like MEMORY_AND_DISK. Unpersist when done"
+    },
+    {
+      "id": "CONFIG_001",
+      "name": "Suboptimal Spark Configuration",
+      "category": "Configuration",
+      "severity": "Medium",
+      "description": "Detects default Spark configurations that are not optimized for the workload",
+      "patterns": [
+        "spark.sql.shuffle.partitions.*=.*200",
+        "spark.default.parallelism.*=.*default"
+      ],
+      "detection": {
+        "keywords": ["spark.sql.shuffle.partitions", "spark.default.parallelism"],
+        "defaultValue": true
+      },
+      "recommendation": "Tune partitions based on cluster size: 4x number of cores. Adjust for your data size"
+    }
+  ],
+  "categories": [
+    "Performance",
+    "Memory",
+    "Data Quality",
+    "Configuration"
+  ],
+  "severityLevels": [
+    "Critical",
+    "High",
+    "Medium",
+    "Low"
+  ],
+  "detectionMethods": [
+    "Code Pattern Matching",
+    "Spark Plan Analysis",
+    "Runtime Metrics",
+    "Configuration Review"
+  ]
+}
